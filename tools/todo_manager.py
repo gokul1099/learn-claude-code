@@ -13,7 +13,7 @@ class TodoManager:
             item_id = str(item.get("id", str(i+1)))
             if not text:
                 raise ValueError(f"Item {item.id}: text required")
-            if status == "in_progress":
+            if status == "inprogress":
                 in_progress_count+=1
             validated.append({"id":item_id, "text":text, "status":status})
         if in_progress_count > 1:
@@ -26,11 +26,11 @@ class TodoManager:
         lines = []
         print("renedering item")
         for item in self.items:
-            marker = {"pending": "[ ]","in_progress": "[>]", "completed":"[x]"}[item["status"]]
+            marker = {"pending": "[ ]","inprogress": "[>]", "completed":"[x]"}[item["status"]]
             lines.append(f"{marker} #{item["id"]}:{item["text"]}")
         done = sum(1 for t in self.items if t["status"] == "completed")
         lines.append(f"\n({done}/{len(self.items)}) completed")
-        print("\n".join(lines))
+        print("\n".join(lines), "Tasks completed so far")
         return "\n".join(lines)
 
 Todo=TodoManager()

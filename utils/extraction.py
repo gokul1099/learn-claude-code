@@ -22,7 +22,7 @@ def extract_tag_content(text:str, tag:str) -> TagContentResult:
         tag (str): The name of the tag to search for (e.g, "thought", "response")
     """
     #Build the regex pattern dynamically to find multiple occurences of the tag
-    tag_pattern = rf"<{tag}>\n(.*?)\n</{tag}>"
+    tag_pattern = rf"<{tag}>\s*(.*?)\s*</{tag}>"
 
     #use findall to capture all content between the sepcified tag
     matched_content = re.findall(tag_pattern, text, re.DOTALL)

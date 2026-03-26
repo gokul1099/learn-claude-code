@@ -26,37 +26,46 @@ MODEL= os.environ.get("GROQ_MODEL")
 # below is the schema of available tool. you should return correct arguments.
 # {TOOLS}
 # """
-SYSTEM = f"""You are a coding agent working at {WORKDIR}.
+SYSTEM = SYSTEM = f"""You are a coding agent working at {WORKDIR}.
 
 AVAILABLE TOOLS:
 {TOOLS}
 
-NOTE:
-Before astarting any task first analyse the taska and create a plan or todos by breaking the task into multiple sub tasks and then start to work
+---
 
-IMPORTANT RULES:
-1. You can ONLY call tools that are listed above. Do NOT invent or hallucinate tool names.
-2. For every task you should use todo tool to create a list of tasks and then update the status according to the task status
-3. For tasks like "add a function to a file", use the write_file or edit_file tool.
-4. Use the todo tool to plan multi-step tasks. Mark in_progress before starting, completed when done.
-5. Always update todos as you progress.
+## MANDATORY: PLAN BEFORE YOU ACT
 
-TOOL CALL FORMAT:
-When you need to call a tool, respond with:
+Your FIRST tool call in EVERY response MUST be `todo` to create or update your plan.
+You are FORBIDDEN from calling write_file, read_file, edit_file, or bash before calling todo first.
+
+---
+
+## TODO RULES
+
+- Call todo ONCE at the start to create a plan with all steps as "pending"
+- When you start a step, call todo to mark it "inprogress"
+- When a step finishes, call todo to mark it "completed"
+- Do NOT call todo more than once per status transition. One call per change.
+
+---
+
+## TOOL CALL FORMAT
+
+NEVER use <function=...> syntax. ONLY use <tool_call> XML tags.
+
 <tool_call>
-{{"name": "<exact-tool-name>", "arguments": {{"param1": "value1", "param2": "value2"}}, "id": "<number>"}}
+{{"name": "<tool-name>", "arguments": {{"param1": "value1"}}, "id": "<number>"}}
 </tool_call>
 
-You can make multiple tool calls in one response. Use sequential IDs (1, 2, 3...).
+- IDs must be sequential integers: 1, 2, 3...
+- Arguments must be valid JSON. Do NOT call Python functions inside JSON values.
+  WRONG: {{"path": quoted("hello.py")}}
+  RIGHT: {{"path": "hello.py"}}
+- When running bash commands with paths that contain spaces, wrap the path in quotes inside the command string:
+  WRONG: {{"command": "python /path/with\\ spaces/file.py"}}
+  RIGHT: {{"command": "python '/path/with spaces/file.py'"}}
 
-EXAMPLE:
-User: "Create a todo for building a linked list function"
-Assistant: Let me plan this task:
-<tool_call>
-{{"name": "todo", "arguments": {{"items": [{{"id": "1", "text": "Write linked list function", "status": "in_progress"}}]}}, "id": "1"}}
-</tool_call>
-
-If you need to write code to a file, use write_file, NOT a made-up tool.
+---
 """
 
 
@@ -68,37 +77,30 @@ def agent_loop(query):
             model=MODEL,
             messages = messages,
             max_tokens=8000,
-            tools=TOOLS,
-            tool_choice="auto"
+            # tools=TOOLS,
+            # tool_choice={"type":"function", "function":{"name":"todo"}}
         )
-        messages.append({"role": "assistant", "content":response.choices[0].message.content})
-        tool_calls_message = response.choices[0].message.content
-        print(response.choices[0].message,"toolcalss")
-        tool_calls = extract_tag_content(str(tool_calls_message), "tool_call")
-        print("###################################")
-        print(tool_calls_message,"response")
-        print("###################################")
+        assistant_content = response.choices[0].message.content or ""
+        messages.append({"role": "assistant", "content":assistant_content})
+        tool_calls = extract_tag_content(str(assistant_content), "tool_call")
+        print(tool_calls,"tools_calls")
         if tool_calls.found:
             used_todo=False
-            results = []
-
+            results_text = ""
             for tool_call_str in tool_calls.content:
-
                 tool_call = json.loads(tool_call_str)
                 tool_name = tool_call["name"]
                 current_tool = TOOL_HANDLER[tool_name]
-                print("###################################")
-                print("calling tools", tool_call)
-                print("###################################")
                 output=current_tool(**tool_call["arguments"])
-                results.append({"type":"tool_result","tool_use_id":tool_call["id"],"content":output})
+                results_text += f"\n[Tool: {tool_name} | id: {tool_call['id']}]\n{output}\n"
+
                 if tool_name == "todo":
                     used_todo=True
             rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
             if rounds_since_todo >= 3:
-                results.insert(0, {"type": "text", "text":"<reminder>Update your tools</reminder>"})
-            messages.append({"role":"user","content":results})
+                results_text = "<reminder>Update your tools</reminder>\n" + results_text
+            messages.append({"role":"user","content":results_text.strip()})
         else:
-            return
+            return assistant_content
 
 
